@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Solana Long-Tail Pulse — Narrative Rotation Tracker</title>
+<style>
+:root{--bg:#0b0f1a;--card:#121a2e;--line:#22304f;--tx:#e8eefc;--mut:#93a4c4;--gr:#2ee6a8;--rd:#ff6b81;--ac:#7c5cff}
+*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+header{padding:28px 5vw 8px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:end}
+h1{margin:0;font-size:34px}h1 span{color:var(--gr)}.sub{color:var(--mut);max-width:760px;line-height:1.5}
+main{padding:16px 5vw 40px;display:grid;gap:18px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.card h2{margin:0 0 6px;font-size:18px}.hint{color:var(--mut);font-size:13px;line-height:1.5}
+button{background:var(--ac);color:#fff;border:0;border-radius:10px;padding:10px 14px;cursor:pointer;font-weight:600}
+button.ghost{background:transparent;border:1px solid var(--line);color:var(--tx)}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:7px 6px;border-bottom:1px solid var(--line);text-align:right}
+td:first-child,th:first-child{text-align:left}.up{color:var(--gr)}.dn{color:var(--rd)}
+.bar{height:8px;background:#1b2742;border-radius:99px;overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--ac),var(--gr))}
+.kpi{font-size:28px;font-weight:800}.row{display:flex;justify-content:space-between;gap:10px;align-items:center}
+#note{white-space:pre-wrap;line-height:1.65;font-size:14px;background:#0d1526;border:1px solid var(--line);border-radius:12px;padding:14px}
+footer{color:var(--mut);padding:0 5vw 30px;font-size:13px}select,input{background:#0d1526;color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:8px}
+.badge{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:2px 9px;font-size:12px;color:var(--mut)}
+</style></head><body>
+<header><div><h1>Solana Long-Tail <span>Pulse</span></h1>
+<p class="sub">Which Solana narratives are actually gaining share — and which top ecosystem tokens are carrying the move? Live CoinGecko category + market data, turned into a shareable weekly note in one click.</p>
+<span class="badge" id="status">Loading live data…</span></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="ghost" id="walletBtn">Connect Solana wallet</button>
+<button id="refreshBtn">Refresh data</button></div></header>
+<main>
+<section class="grid">
+<div class="card"><h2>Solana ecosystem market cap</h2><div class="kpi" id="ecoMcap">—</div><p class="hint" id="ecoChange">Top-25 Solana-ecosystem coins by market cap (CoinGecko category).</p></div>
+<div class="card"><h2>Rotation signal</h2><div class="kpi" id="signal">—</div><p class="hint" id="signalWhy">Derived from 24h category momentum vs. the ecosystem median.</p></div>
+<div class="card"><h2>Your wallet</h2><div class="kpi" id="walletBal" style="font-size:20px">Not connected</div><p class="hint" id="walletAddr">Connect Phantom/Solflare to see your SOL balance next to the market pulse. Read-only — no transaction is ever requested.</p></div>
+</section>
+<section class="grid">
+<div class="card"><h2>Narrative rotation (24h)</h2><p class="hint">Solana-relevant CoinGecko categories ranked by 24h market-cap change. Bars show relative momentum.</p><div id="cats"></div></div>
+<div class="card"><h2>Top Solana-ecosystem movers</h2><p class="hint">Sorted by absolute 7-day move among the top 25 by market cap.</p>
+<table><thead><tr><th>Coin</th><th>Price</th><th>24h</th><th>7d</th><th>Mkt cap</th></tr></thead><tbody id="movers"></tbody></table></div>
+</section>
+<section class="card"><div class="row"><div><h2>Auto-written weekly note</h2><p class="hint">Generated from the numbers above — copy it into a newsletter, X thread or report. Every figure traces to the CoinGecko response shown on this page.</p></div>
+<div style="display:flex;gap:8px"><button class="ghost" id="copyBtn">Copy note</button><button id="dlBtn">Download .md</button></div></div>
+<div id="note">Loading…</div></section>
+</main>
+<footer>Data: <a href="https://www.coingecko.com/en/api" style="color:var(--gr)">CoinGecko API</a> (categories, coins/markets, global). Built for the Long Tail hackathon — Analytics, Data &amp; Media track. Not financial advice.</footer>
+<script>
+const $=id=>document.getElementById(id);
+const fmt$=v=>v>=1e12?'$'+(v/1e12).toFixed(2)+'T':v>=1e9?'$'+(v/1e9).toFixed(2)+'B':v>=1e6?'$'+(v/1e6).toFixed(1)+'M':'$'+Number(v).toLocaleString();
+const pct=v=>(v>=0?'+':'')+Number(v).toFixed(2)+'%';
+const cls=v=>v>=0?'up':'dn';
+// Optional Analyst key: paste in localStorage as cg_key (never commit keys).
+const KEY=localStorage.getItem('cg_key')||'';
+const BASE=KEY?'https://pro-api.coingecko.com/api/v3':'https://api.coingecko.com/api/v3';
+const HDR=KEY?{'x-cg-pro-api-key':KEY}:{};
+async function get(p){const r=await fetch(BASE+p,{headers:HDR});if(!r.ok)throw new Error(p+' '+r.status);return r.json()}
+const WATCH=['solana-ecosystem','solana-meme-coins','depin','artificial-intelligence','real-world-assets-rwa','liquid-staking-tokens','decentralized-finance-defi','gaming','meme-token','ai-agents'];
+let noteText='';
+async function load(){
+ $('status').textContent='Loading live CoinGecko data…';
+ try{
+  const [cats,markets]=await Promise.all([
+   get('/coins/categories'),
+   get('/coins/markets?vs_currency=usd&category=solana-ecosystem&order=market_cap_desc&per_page=50&page=1&price_change_percentage=24h,7d')]);
+  const mine=cats.filter(c=>WATCH.includes(c.id)&&(c.market_cap||0)>0).sort((a,b)=>b.market_cap_change_24h-a.market_cap_change_24h);
+  const max=Math.max(...mine.map(c=>Math.abs(c.market_cap_change_24h)),1);
+  $('cats').innerHTML=mine.map(c=>`<div style="margin:12px 0"><div class="row"><span>${c.name}</span><span class="${cls(c.market_cap_change_24h)}">${pct(c.market_cap_change_24h)} · ${fmt$(c.market_cap)}</span></div><div class="bar"><i style="width:${Math.max(4,Math.abs(c.market_cap_change_24h)/max*100)}%"></i></div></div>`).join('');
+  const eco=markets.filter(c=>!['usdt','usdc','usds','usde','usdg','pyusd','usdy','usyc','usd1','buidl','paxg','ousd','usdgo','susde','ustb','sofid','wbtc','cbbtc','wsol'].includes(c.symbol)).reduce((s,c)=>s+(c.market_cap||0),0);
+  const wavg=markets.filter(c=>!['usdt','usdc','usds','usde','usdg','pyusd','usdy','usyc','usd1','buidl','paxg','ousd','usdgo','susde','ustb','sofid','wbtc','cbbtc','wsol'].includes(c.symbol)).reduce((s,c)=>s+(c.price_change_percentage_24h||0)*(c.market_cap||0),0)/eco;
+  $('ecoMcap').textContent=fmt$(eco);
+  $('ecoChange').innerHTML=`Cap-weighted 24h move of the top 25: <b class="${cls(wavg)}">${pct(wavg)}</b>`;
+  const sane=mine.filter(c=>Math.abs(c.market_cap_change_24h)<=20);const lead=sane[0]||mine[0],lag=sane[sane.length-1]||mine[mine.length-1];const anomaly=mine.find(c=>Math.abs(c.market_cap_change_24h)>20);
+  const spread=lead.market_cap_change_24h-lag.market_cap_change_24h;
+  $('signal').textContent=spread>4?'ROTATING':spread>1.5?'DRIFTING':'FLAT';
+  $('signalWhy').textContent=`${lead.name} leads (${pct(lead.market_cap_change_24h)}), ${lag.name} lags (${pct(lag.market_cap_change_24h)}) — a ${spread.toFixed(2)}pt spread in 24h.`;
+  const STABLE=new Set(['usdt','usdc','usds','usde','usdg','pyusd','usdy','usyc','usd1','buidl','paxg','ousd','usdgo','susde','ustb','sofid','wbtc','cbbtc','wsol']);
+  const clean=markets.filter(c=>!STABLE.has(c.symbol));
+  const movers=[...clean].sort((a,b)=>Math.abs(b.price_change_percentage_7d_in_currency||0)-Math.abs(a.price_change_percentage_7d_in_currency||0)).slice(0,10);
+  $('movers').innerHTML=movers.map(c=>`<tr><td><b>${c.symbol.toUpperCase()}</b> ${c.name}</td><td>$${c.current_price<1?c.current_price.toFixed(4):c.current_price.toLocaleString()}</td><td class="${cls(c.price_change_percentage_24h)}">${pct(c.price_change_percentage_24h)}</td><td class="${cls(c.price_change_percentage_7d_in_currency||0)}">${pct(c.price_change_percentage_7d_in_currency||0)}</td><td>${fmt$(c.market_cap)}</td></tr>`).join('');
+  const top=movers[0];
+  noteText=`# Solana Long-Tail Pulse — ${new Date().toISOString().slice(0,10)}\n\n**Rotation signal: ${$('signal').textContent}.** ${lead.name} is the strongest Solana-relevant narrative in the last 24h (${pct(lead.market_cap_change_24h)}, ${fmt$(lead.market_cap)}), while ${lag.name} trails at ${pct(lag.market_cap_change_24h)} — a ${spread.toFixed(2)}-point spread that says capital is ${spread>4?'actively rotating, not just drifting with beta':'moving broadly rather than rotating hard'}.\n\nThe top-25 Solana-ecosystem basket sits at ${fmt$(eco)} with a cap-weighted 24h move of ${pct(wavg)}. The biggest 7-day mover in that basket is ${top.name} (${top.symbol.toUpperCase()}), ${pct(top.price_change_percentage_7d_in_currency||0)} on the week at $${top.current_price}.\n\n${anomaly?`Note: ${anomaly.name} shows ${pct(anomaly.market_cap_change_24h)} in 24h — likely a category reclassification, excluded from the signal.\n\n`:''}Watch next: whether ${lead.name} holds its lead for a second day (rotation) or mean-reverts (noise), and whether breadth improves beyond the top 25.\n\n_Data: CoinGecko API (categories + solana-ecosystem markets). Not financial advice._`;
+  $('note').textContent=noteText;
+  $('status').textContent='Live · updated '+new Date().toLocaleTimeString()+(KEY?' · Analyst key':' · public API');
+ }catch(e){$('status').textContent='API error: '+e.message+' — wait a minute (rate limit) and refresh.'}
+}
+$('refreshBtn').onclick=load;
+$('copyBtn').onclick=async()=>{await navigator.clipboard.writeText(noteText);$('copyBtn').textContent='Copied ✓';setTimeout(()=>$('copyBtn').textContent='Copy note',1500)};
+$('dlBtn').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([noteText],{type:'text/markdown'}));a.download='solana-long-tail-pulse.md';a.click()};
+$('walletBtn').onclick=async()=>{
+ const p=window.solana||window.solflare;
+ if(!p){$('walletAddr').textContent='No Solana wallet found — install Phantom or Solflare, then reconnect.';return}
+ try{const r=await p.connect();const addr=(r.publicKey||p.publicKey).toString();
+  $('walletAddr').textContent=addr;
+  const res=await fetch('https://api.mainnet-beta.solana.com',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'getBalance',params:[addr]})});
+  const j=await res.json();$('walletBal').textContent=(j.result.value/1e9).toFixed(4)+' SOL';
+ }catch(e){$('walletAddr').textContent='Wallet connection cancelled.'}
+};
+load();
+</script></body></html>
